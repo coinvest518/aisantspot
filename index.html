@@ -199,6 +199,26 @@
     .marquee-track{animation:none}
     html{scroll-behavior:auto}
   }
+
+  /* Join modal */
+  .modal-back{position:fixed;inset:0;background:rgba(4,12,8,.78);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:200;padding:20px}
+  .modal-back.open{display:flex}
+  .modal{background:linear-gradient(160deg,var(--ink-2),var(--pine));border:1px solid var(--line);border-radius:var(--radius);max-width:430px;width:100%;padding:34px 32px;position:relative;box-shadow:0 30px 80px rgba(0,0,0,.55)}
+  .modal h3{font-family:Fraunces,serif;font-size:1.7rem;margin-bottom:6px}
+  .modal h3 em{font-style:normal;color:var(--gold)}
+  .modal .sub{color:var(--cream-dim);font-size:.95rem;margin-bottom:20px;line-height:1.5}
+  .modal label{display:block;font-size:.82rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--gold-soft);margin:14px 0 6px}
+  .modal input{width:100%;padding:13px 15px;border-radius:12px;border:1px solid var(--line);background:rgba(7,20,15,.65);color:var(--cream);font-size:1rem;font-family:inherit}
+  .modal input:focus{outline:2px solid var(--gold);outline-offset:1px}
+  .modal .btn{width:100%;justify-content:center;margin-top:22px;border:none;cursor:pointer;font-family:inherit}
+  .modal .btn[disabled]{opacity:.55;cursor:wait}
+  .modal .msg{margin-top:16px;font-size:.92rem;line-height:1.55;display:none}
+  .modal .msg.err{display:block;color:#ffb3b8}
+  .modal .msg.ok{display:block;color:#b9f2c9}
+  .modal .switch{margin-top:18px;text-align:center;font-size:.92rem;color:var(--cream-dim)}
+  .modal .switch a{color:var(--gold-soft);font-weight:700;cursor:pointer}
+  .modal .x{position:absolute;top:14px;right:16px;background:none;border:none;color:var(--cream-dim);font-size:1.5rem;cursor:pointer;line-height:1}
+  .modal .fine{margin-top:14px;font-size:.8rem;color:var(--cream-dim);text-align:center;line-height:1.5}
 </style>
 </head>
 <body>
@@ -379,6 +399,25 @@
   </div>
 </footer>
 
+
+<div class="modal-back" id="joinModal" role="dialog" aria-modal="true" aria-labelledby="joinTitle">
+  <div class="modal">
+    <button class="x" id="joinClose" aria-label="Close">&times;</button>
+    <h3 id="joinTitle">Join the <em>Pot</em> — $1</h3>
+    <p class="sub" id="joinSub">Create your account, then drop your $1 in the pot. Your referral link starts earning you $2 a click, $50 a signup, $200 a new member.</p>
+    <form id="joinForm" novalidate>
+      <label for="joinEmail">Email</label>
+      <input id="joinEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+      <label for="joinPass">Password</label>
+      <input id="joinPass" type="password" autocomplete="new-password" required minlength="6" placeholder="At least 6 characters">
+      <button class="btn btn-gold" id="joinSubmit" type="submit">🎅 Create Account &amp; Join — $1</button>
+    </form>
+    <p class="msg" id="joinMsg"></p>
+    <p class="switch" id="joinSwitch">Already in the pot? <a id="joinToggle">Sign in</a></p>
+    <p class="fine">One member takes the pot home on Christmas Day, picked by AI — no human hands touch the money.</p>
+  </div>
+</div>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
@@ -547,6 +586,113 @@
 
     renderer.render(scene, camera);
   })();
+})();
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* ============================================================
+   SANTASPOT CONFIG — fill these three values once, Join goes live.
+   1) supabaseUrl + supabaseAnonKey: Supabase dashboard → your project
+      → Settings → API. (Anon key is public by design.)
+      Also add https://coinvest518.github.io/aisantspot/ under
+      Authentication → URL Configuration → Redirect URLs.
+   2) stripePaymentLink: Stripe dashboard → Payment Links → create a
+      $1.00 one-time link named "Santa'sPot Entry". Paste the
+      https://buy.stripe.com/... URL here.
+   ============================================================ */
+var SANTASPOT_CONFIG = {
+  supabaseUrl: "",
+  supabaseAnonKey: "",
+  stripePaymentLink: ""
+};
+
+(function(){
+  "use strict";
+  var back = document.getElementById('joinModal');
+  var form = document.getElementById('joinForm');
+  var msg = document.getElementById('joinMsg');
+  var submit = document.getElementById('joinSubmit');
+  var title = document.getElementById('joinTitle');
+  var sub = document.getElementById('joinSub');
+  var toggle = document.getElementById('joinToggle');
+  var mode = 'signup';
+  var referral = new URLSearchParams(location.search).get('referral') || '';
+  if (referral) { try { localStorage.setItem('santaspot_referral', referral); } catch(e){} }
+  else { try { referral = localStorage.getItem('santaspot_referral') || ''; } catch(e){} }
+
+  function configured(){ return !!(SANTASPOT_CONFIG.supabaseUrl && SANTASPOT_CONFIG.supabaseAnonKey); }
+  function showMsg(text, ok){ msg.textContent = text; msg.className = 'msg ' + (ok ? 'ok' : 'err'); }
+  function open(e){ if(e) e.preventDefault(); back.classList.add('open');
+    if(!configured()) showMsg('Join opens the moment Santa finishes wiring the pot — check back shortly, or follow @SantasPot for the drop.', true);
+    document.getElementById('joinEmail').focus(); }
+  function close(){ back.classList.remove('open'); }
+
+  document.querySelectorAll('a[href="#join"], a[href="#top"].btn-gold').forEach(function(a){
+    a.addEventListener('click', open);
+  });
+  document.getElementById('joinClose').addEventListener('click', close);
+  back.addEventListener('click', function(e){ if(e.target === back) close(); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
+
+  toggle.addEventListener('click', function(){
+    mode = (mode === 'signup') ? 'signin' : 'signup';
+    if(mode === 'signin'){
+      title.innerHTML = 'Welcome <em>back</em>';
+      sub.textContent = 'Sign in to check your influence, referrals, and earnings.';
+      submit.textContent = '🎅 Sign In';
+      toggle.textContent = 'Create an account';
+      document.getElementById('joinSwitch').firstChild.textContent = 'New here? ';
+    } else {
+      title.innerHTML = 'Join the <em>Pot</em> — $1';
+      sub.textContent = 'Create your account, then drop your $1 in the pot. Your referral link starts earning you $2 a click, $50 a signup, $200 a new member.';
+      submit.textContent = '🎅 Create Account & Join — $1';
+      toggle.textContent = 'Sign in';
+      document.getElementById('joinSwitch').firstChild.textContent = 'Already in the pot? ';
+    }
+    msg.className = 'msg'; msg.textContent = '';
+  });
+
+  function goPay(email){
+    if(SANTASPOT_CONFIG.stripePaymentLink){
+      var url = SANTASPOT_CONFIG.stripePaymentLink;
+      var sep = url.indexOf('?') === -1 ? '?' : '&';
+      location.href = url + sep + 'prefilled_email=' + encodeURIComponent(email) +
+        (referral ? '&client_reference_id=' + encodeURIComponent(referral) : '');
+    } else {
+      showMsg('Account created — welcome to the pot! Payment opens shortly; watch your email and @SantasPot for the $1 drop link.', true);
+    }
+  }
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    var email = document.getElementById('joinEmail').value.trim();
+    var pass = document.getElementById('joinPass').value;
+    if(!email || pass.length < 6){ showMsg('Enter your email and a password of at least 6 characters.', false); return; }
+    if(!configured()){ showMsg('Join opens the moment Santa finishes wiring the pot — check back shortly, or follow @SantasPot for the drop.', true); return; }
+    if(typeof supabase === 'undefined'){ showMsg('Connection hiccup — refresh and try again.', false); return; }
+    var client = supabase.createClient(SANTASPOT_CONFIG.supabaseUrl, SANTASPOT_CONFIG.supabaseAnonKey);
+    submit.disabled = true; submit.textContent = 'Working…';
+    function done(){ submit.disabled = false;
+      submit.textContent = (mode === 'signup') ? '🎅 Create Account & Join — $1' : '🎅 Sign In'; }
+    if(mode === 'signup'){
+      client.auth.signUp({ email: email, password: pass,
+        options: { emailRedirectTo: location.origin + location.pathname,
+                   data: referral ? { referred_by: referral } : {} }
+      }).then(function(res){
+        done();
+        if(res.error){ showMsg(res.error.message, false); return; }
+        if(res.data && res.data.session){ goPay(email); }
+        else { showMsg('Account created! Check your email to confirm, then come back and sign in to drop your $1 in the pot.', true); }
+      }).catch(function(){ done(); showMsg('Connection hiccup — try again in a moment.', false); });
+    } else {
+      client.auth.signInWithPassword({ email: email, password: pass }).then(function(res){
+        done();
+        if(res.error){ showMsg(res.error.message, false); return; }
+        goPay(email);
+      }).catch(function(){ done(); showMsg('Connection hiccup — try again in a moment.', false); });
+    }
+  });
 })();
 </script>
 </body>
